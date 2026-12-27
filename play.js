@@ -72,7 +72,7 @@ let save={best:[],mute:false}
 try{const a=JSON.parse(localStorage.getItem(storageKey));if(a&&Array.isArray(a.best))save={best:a.best.slice(0,6),mute:!!a.mute}}catch{}
 const updateSave=()=>{try{localStorage.setItem(storageKey,JSON.stringify(save))}catch{}}
 const unlocked=()=>{let i=0;while(i<6&&save.best[i])i++;return i}
-let audio=null,master=null,theme=null,decoded={},waterSound=null
+let audio=null,master=null,theme=null,decoded={},missSound=null
 function unlock(){
  if(!window.AudioContext&&!window.webkitAudioContext)return
  try{
@@ -95,14 +95,14 @@ function sound(k,vol=1){
   g.gain.setValueAtTime(vol,audio.currentTime+.30)
   g.gain.linearRampToValueAtTime(0,audio.currentTime+l)
  }
- const offset=k==='fail'?(world?.dunk?.t||0):0
+ const offset=k==='fail'?(world?.miss?.t||0):0
  node.start(0,s+offset,l-offset);return node
 }
 function song(){
- const sinking=mode==='play'&&world?.dunk
- if(waterSound&&(!sinking||save.mute)){try{waterSound.stop()}catch{}waterSound=null}
- if(sinking&&!waterSound&&!save.mute)waterSound=sound('fail',.85)
- const want=mode==='play'&&!sinking||mode==='quiz'||(mode==='act'&&!impacted)
+ const falling=mode==='play'&&!!world?.miss
+ if(missSound&&(!falling||save.mute)){try{missSound.stop()}catch{}missSound=null}
+ if(falling&&!missSound&&!save.mute)missSound=sound('fail',.85)
+ const want=mode==='play'&&!falling||mode==='quiz'||(mode==='act'&&!impacted)
  if(!want||save.mute||!decoded.bgm){
   if(theme){try{theme.src.stop()}catch{}theme=null}return
  }
@@ -125,7 +125,7 @@ function notify(s,d=1.25){toast=s;toastEnd=time+d}
 function state(name){
  mode=name;age=0;focus=-1;mouseFocus=false;controls=[];lastTab='';fingers.clear();push=0;toastEnd=0
  if(mode!=='play')keys.clear()
- $('live').textContent=({home:'币安大盗，一币难求',map:'选择关卡',pause:'游戏暂停',help:'玩法说明',play:S[lv].title,quiz:S[lv].question,act:'回答正确，防守成功',result:(lv===5?'六关全胜':'防守成功')+'，阿偷还剩 '+(5-lv)+' 条命',end:'六关全胜'})[mode]||''
+ $('live').textContent=({home:'币安大盗，一币难求',map:'选择关卡',pause:'游戏暂停',help:'玩法说明',play:S[lv].title,quiz:S[lv].question,act:'回答正确，防守成功',result:(lv===5&&!world?.practice?'六关全胜':'防守成功')+'，阿偷还剩 '+(5-lv)+' 条命',end:'六关全胜'})[mode]||''
  song()
 }
 let demo=null
@@ -159,7 +159,7 @@ function openMap(){picked=Math.min(5,unlocked());state('map')}
 function help(){backMenu=mode;state('help')}
 function home(){state('home')}
 function begin(i=0){
- lv=i;const L=S[i],w=world={hero:null,elapsed:0,cam:0,bank:0,stars:0,resets:0,checkpoint:0,blocks:[],coins:[],mobs:[],sparks:[],platforms:[],trims:[],stomps:0,mistakes:0,chain:0}
+ lv=i;const L=S[i],w=world={practice:i>unlocked(),hero:null,miss:null,iris:0,elapsed:0,cam:0,bank:0,stars:0,resets:0,checkpoint:0,blocks:[],coins:[],mobs:[],sparks:[],platforms:[],trims:[],stomps:0,mistakes:0,chain:0}
  let xx=0
  L.road.forEach(([width,y,space,bits],k)=>{
   xx+=space
@@ -168,10 +168,10 @@ function begin(i=0){
   w.platforms.push(a)
   const mid=xx+width*.5
   function trim(x,what){w.trims.push({x,y,what,k})}
-  if(bits.includes('Z')){w.end=xx+width-106;w.goalY=y;w.width=xx+width;trim(xx+48,'arrow');trim(xx+width-18,'lamp');return}
+  if(bits.includes('Z')){w.end=xx+width-106;w.goalY=y;w.width=xx+width;trim(xx+48,'arrow');if(lv!==4)trim(xx+width-18,'lamp');return}
   if(!k){trim(xx+13,'pines');trim(xx+214,'arrow');trim(xx+width-31,'fence')}
   else if(bits.includes('C')){trim(xx+width-35,'arrow')}
-  else if(width>=150&&!moving&&!bits.includes('L')&&!bits.includes('P')){
+  else if(width>=150&&!moving&&!/[LPKRD]/.test(bits)){
    if(lv!==2&&k%3===0)trim(xx+25,'pines');else if(k%2===0)trim(xx+width-17,'lamp');else trim(xx+28,'fence')
   }
   if(bits.includes('!'))w.blocks.push({x:mid+(!k?34:0),y:y-92,used:false,boing:0})
@@ -191,12 +191,16 @@ function begin(i=0){
   xx+=width
  })
  w.floors=w.platforms.concat(w.platformsExtra||[])
+ missions.init(w,lv)
  spawn(0)
  w.hint=2.5;w.cam=0;shake=0;impacted=false;state('play')
 }
 function spawn(i){
  const w=world,a=w.platforms[i];w.hero={x:a.x+(i?44:74),y:a.y,vx:0,vy:0,face:1,platform:a,air:1,grace:.1,immune:i?1.4:.6,land:0,hit:0,steps:0,barrier:false,airTime:0}
  w.cam=clamp(w.hero.x-175,0,w.width-W)
+ missions.reset(w)
+ if(lv===5)rush.reset(w)
+ if(lv===4)w.boss=null
 }
 function burst(x,y,color=gold,count=9,v=89){
  for(let i=0;i<count;i++){let a=i*TAU/count+time,u=(.48+.52*Math.random())*v
@@ -210,23 +214,26 @@ function respawn(){
  spawn(w.checkpoint);w.hero.immune=1.7;w.sparks=[];burst(w.hero.x,w.hero.y-12,ice)
  notify('回到旗帜'+(cost?'  ·  金币 −'+cost:''),1.3)
 }
-function fallInLake(w,p){
- // Drift back towards the open water when the player has run below the dock.
+function beginFall(w,p){
+ // Keep the rebound over the gap even if the runner slipped under a ledge.
+ // Pick a visible target in screen space, including gaps next to moving platforms.
  let landing=p.x,distance=Infinity
  for(let k=1;k<w.platforms.length;k++){
   const a=w.platforms[k-1],b=w.platforms[k],mid=(a.x+a.w+b.x)/2
   if(abs(p.x-mid)<distance){distance=abs(p.x-mid);landing=mid}
  }
- w.dunk={x:p.x,landing:clamp(landing,p.x-62,p.x+62),t:0}
- w.sparks=[];p.barrier=false;p.y=lakeMiss.surface;p.vx=0;p.vy=0
+ const target=clamp(clamp(landing,p.x-62,p.x+62),w.cam+79,w.cam+W-79)
+ w.miss={x:p.x,landing:target,t:0,stage:lv}
+ w.sparks=[];p.barrier=false;p.y=fallFx.surface;p.vx=0;p.vy=0;p.immune=0;p.platform=null
  shake=.13;push=0;toastEnd=0
- $('live').textContent='阿偷落水，返回最近的旗帜'
+ $('live').textContent=fallFx.captions[lv]+'，返回最近的旗帜'
  song()
 }
 function hurt(sign){
  const p=world.hero;if(p.immune>0||p.hit>0)return
  p.immune=1.35;shake=.20;burst(p.x,p.y-12,coral);world.chain=0
  if(p.barrier){p.barrier=false;popup(p.x,p.y-40,'护盾抵挡',aqua);return}
+ sound('knock',.33)
  const cost=min(world.bank,3)
  world.bank-=cost;world.resets++;p.hit=.29;p.vx=sign*89;p.vy=-200;p.platform=null;p.grace=0;p.air=1
  popup(p.x,p.y-46,cost?'−'+cost:'哎呀！',coral)
@@ -258,12 +265,14 @@ function updateFloor(w,dt){
   a.hot=f<1.56?0:f<1.71?(f-1.56)/.15:f<2.10?1:clamp(1-(f-2.10)/.30,0,1)
  }
 }
+const fx={hurt,burst,popup,sound,notify}
+const ui={text,box,rect,poly,pane,number,glint,bubble,shield,coin,flag}
 function runGame(dt){
  const w=world,p=w.hero
- if(w.dunk){
-  w.dunk.t+=dt;push=0;shake=max(0,shake-dt)
-  if(w.dunk.t>=lakeMiss.duration){
-   w.dunk=null;w.iris=.28;respawn();song()
+ if(w.miss){
+  w.miss.t+=dt;push=0;shake=max(0,shake-dt)
+  if(w.miss.t>=fallFx.duration){
+   w.miss=null;w.iris=.28;respawn();song()
   }
   return
  }
@@ -274,10 +283,13 @@ function runGame(dt){
  if(p.platform){let a=p.platform;p.x+=a.x-a.oldX;p.y+=a.y-a.oldY;if(a.gone)p.platform=null}
  if(p.platform)p.grace=.096;else p.grace=max(0,p.grace-dt)
  let move=axis()
+ if(missions.input(w,p,push,fx)){move=0;push=0}
+ if(['paint','scan','reject'].includes(w.boss?.phase)){move=0;push=0}
+ const speed=lv===5?rush.speed(w,p,dt,move,push):move*192
  if(p.hit<=0){
-  if(move)p.face=move
+  if(move&&lv!==5)p.face=move
   let accel=move?((move*p.vx<0?1750:1240)):(lv===3&&p.platform?395:p.platform?1410:825)
-  p.vx+=clamp(move*192-p.vx,-accel*dt,accel*dt)
+  p.vx+=clamp(speed-p.vx,-accel*dt,accel*dt)
  }
  if(push>0&&p.hit<=0&&(p.grace>0||p.air>0)){
   const dbl=p.grace<=0
@@ -294,7 +306,7 @@ function runGame(dt){
  if(p.y<49){p.vy=max(0,p.vy);p.y=49}
  let ground=null
  for(const a of w.floors){
-  if(a.gone||p.x+9<a.x||p.x-9>a.x+a.w)continue
+  if(a.gone||p.x+9<a.x||p.x-9>a.x+a.w||(lv===5&&!rush.safe(w,a,p.x)))continue
   if(prev<=a.y+1.3&&p.y>=a.y-.02&&p.vy>=0&&(!ground||ground.y>a.y))ground=a
  }
  if(ground){
@@ -306,12 +318,12 @@ function runGame(dt){
   }
  }else p.platform=null
  for(let a of w.platforms){
-  if(a.bits.includes('C')&&a.id>w.checkpoint&&p.x>a.x+16&&p.y<330){
+  if(a.bits.includes('C')&&a.id>w.checkpoint&&p.x>a.x+16&&p.y<=a.y+1){
    w.checkpoint=a.id;burst(a.x+28,a.y-40,lemon,16);notify('已到检查点',1.15);sound('coin',.34)
   }
   if(abs(a.x+a.w/2-p.x)>22)continue
   if(a.bits.includes('P')&&a.hot>0&&p.y-28<a.y-(a.y-86)*(1-a.hot)&&p.y>a.y-(a.y-86)*(1-a.hot)-31)hurt(p.x<a.x+a.w/2?-1:1)
-  if(a.bits.includes('L')&&p.y>=a.y-14-49*a.hot)hurt(p.x<a.x+a.w/2?-1:1)
+  if(a.bits.includes('L')&&p.y<=a.y+18&&p.y>=a.y-14-49*a.hot)hurt(p.x<a.x+a.w/2?-1:1)
  }
  for(let b of w.blocks){
   b.boing=max(0,b.boing-dt)
@@ -329,11 +341,12 @@ function runGame(dt){
    getCoin(o.x,o.y,false,2*w.chain);popup(o.x,o.y-22,'+'+(2*w.chain))
   }else hurt(p.x<o.x?-1:1)
  }
- if(lv===0&&p.y>=lakeMiss.surface&&p.vy>0){fallInLake(w,p);return}
- if(p.y>385){respawn();return}
- const goal=clamp(p.x-184,0,w.width-W)
+ if(p.y>=fallFx.surface&&p.vy>0){beginFall(w,p);return}
+ missions.step(w,p,dt,move,fx)
+ if(lv===4)arena.step(w,p,dt,fx)
+ const goal=w.boss&&!w.boss.done?w.width-W:clamp(p.x-184,0,w.width-W)
  w.cam=clamp(lerp(w.cam,goal,1-Math.exp(-dt*9)),0,w.width-W)
- if(p.x>=w.end-50&&p.platform&&p.y===w.goalY){
+ if(p.x>=w.end-50&&p.platform&&p.y===w.goalY&&(!w.mission||w.mission.n===3)&&(lv!==4||w.boss?.done)){
   p.x=w.end-50;p.vx=0;p.face=1;bad=-1;wrongTimer=0
   if(demo){demo.hold=1.35;keys.clear();return}
   state('quiz')
@@ -345,12 +358,13 @@ function answer(n){
  bad=-1;impacted=false;state('act');sound('coin',.62)
 }
 function commit(){
+ if(world.practice){state('result');sound('coin',.74);return}
  const w=world,L=S[lv]
  const grade=1+Number(w.stars===3)+Number(w.resets===0&&w.mistakes===0),old=save.best[lv]||{}
  save.best[lv]={stars:max(old.stars||0,w.stars),grade:max(old.grade||0,grade),time:min(old.time||1e6,w.elapsed),bank:max(old.bank||0,w.bank),flawless:!!old.flawless||(!w.mistakes&&!w.resets)}
  updateSave();state('result');sound('coin',.74)
 }
-function advance(){if(lv===5)state('end');else begin(lv+1)}
+function advance(){if(world.practice)openMap();else if(lv===5)state('end');else begin(lv+1)}
 function tick(dt){
  time+=dt;age+=dt
  if(mode==='play'){if(demo)playDemo(dt);else runGame(dt)}
@@ -432,11 +446,15 @@ function drawScene(){
  c.save()
  if(shake>0)c.translate(r(sin(time*141)*3*shake/.2),r(sin(time*100)*2*shake/.2))
  sky(lv,cam)
- for(let a of w.trims){if(a.x-cam<-60||a.x-cam>707)continue;drawTrim(c,lv,a.x-cam,a.y,a.what,t,a.k)}
- flag(46-cam,w.platforms[0].y,.88,time)
+ for(let a of w.trims){if(lv===5&&a.k<w.platforms.length-1)continue;if(a.x-cam<-60||a.x-cam>707)continue;drawTrim(c,lv,a.x-cam,a.y,a.what,t,a.k)}
+ if(lv!==5||w.rush.front<46)flag(46-cam,w.platforms[0].y,.88,time)
  for(const a of w.floors){
   let x=r(a.x)-cam,y=r(a.y)
   if(x+a.w<-48||x>700)continue
+  if(lv===5){
+   if(a.id<90){rush.draw(c,w,a,cam,t,ui);continue}
+   if(!rush.safe(w,a,a.x+a.w/2))continue
+  }
   if(a.kind==='moving'){
    c.globalAlpha=.55
    for(let z=-4;z<=4;z++){rect(a.base+a.w/2+(a.bits==='H'?z*10:0)-cam,a.top+(a.bits==='V'?z*9:0),3,3,cream)}
@@ -450,7 +468,7 @@ function drawScene(){
  if(lv===0){for(let x=0;x<665;x+=18){c.globalAlpha=.32+.2*sin(x+t*3);rect(x,330+sin(x+t*4)*1.3,13,2,'#b3f3ff')}c.globalAlpha=1}
  for(const b of w.blocks)if(abs(b.x-cam-320)<354)prize(b.x-cam,b.y-(b.boing>0?8*sin(b.boing/.26*PI):0),b.used,time)
  for(const a of w.coins){
-  if(a.take||a.x-cam<-30||a.x-cam>680)continue
+  if(a.take||(lv===5&&a.x<w.rush.front-12)||a.x-cam<-30||a.x-cam>680)continue
   let x=a.x-cam,y=a.y+r(2*sin(time*4+a.x*.095))
   if(a.rare){
    for(let j=0;j<4;j++)glint(x+cos(time*2+1.57*j)*19,y+sin(time*2+1.57*j)*17,.8,aqua)
@@ -459,10 +477,12 @@ function drawScene(){
  }
  for(const o of w.mobs)if(!o.dead&&abs(o.x-cam-320)<353)drawObstacle(c,lv,o.x-cam,o.y,t,o.type)
  const gx=w.end-cam,gy=w.goalY
- if(gx<750&&!hit)drawGate(c,lv,gx,gy,time,-1)
- if(w.dunk){
+ missions.draw(c,w,cam,t,ui)
+ if(lv===4&&!hit&&mode!=='quiz')arena.draw(c,w,cam,t,ui)
+ else if(gx<750&&!hit)drawGate(c,lv,gx,gy,time,-1)
+ if(w.miss){
   c.save()
-  c.globalAlpha=.26*clamp(w.dunk.t/.09,0,1)
+  c.globalAlpha=.26*clamp(w.miss.t/.09,0,1)
   rect(0,0,W,H,ink)
   c.restore()
  }
@@ -475,24 +495,31 @@ function drawScene(){
  }else if(p.hit>0)pose='hit'
  else if(!p.platform)pose=p.vy<0?'jump':'fall'
  else if(p.land>0)pose='land'
- else if(abs(p.vx)>4)pose=axis()*p.vx<0?'skid':'run'
+ else if(abs(p.vx)>4)pose=lv!==5&&axis()*p.vx<0?'skid':'run'
  if(p.platform)box(px-13,p.y-2,26,4,'#15204488',2)
  if(p.barrier){c.strokeStyle=aqua;c.lineWidth=2;c.beginPath();c.arc(px,py-18,25+sin(t*5),0,TAU);c.stroke()}
  if(p.immune>0&&p.hit<=0&&w.resets>0&&F(t*13)%2===1)c.globalAlpha=.5
  c.save()
  if(hit&&recoil>=0&&lv===2&&recoil<.21){c.translate(0,py*.71);c.scale(1,.29)}
- if(hit&&lv===4&&recoil<0)c.filter='brightness(1.6) grayscale(0.78)'
- if(w.dunk)lakeMiss.draw(c,w.dunk,cam,p.face,min(2,w.bank),coin)
- else drawThief(c,px,py,1,pose,pose==='run'?F(p.steps/7.7):F(time*24),p.face)
+ if(w.miss)fallFx.draw(c,w.miss,cam,p.face,min(2,w.bank),coin)
+ else {
+  const m=w.mission
+  const style={turn:m?.turn||0,call:m?.phase==='call',hidden:!!m?.hidden,paint:w.boss?.paint||0}
+  drawDressed(c,hit&&recoil>=0?0:lv,px,py,1,pose,pose==='run'?F(p.steps/7.7):F(time*24),p.face,style)
+ }
  c.restore();c.globalAlpha=1
+ if(p.hit>0&&!w.miss&&mode==='play')fallFx.stun(c,px,py,p.hit)
  if(hit)drawGate(c,lv,gx,gy,time,ph)
  for(let a of w.sparks){
   c.globalAlpha=min(a.l*5,1)
   if(a.txt)text(a.txt,a.x-cam,a.y,14,a.col,'center',3)
   else rect(a.x-cam,a.y,3,3,a.col)
  }c.globalAlpha=1;weather(lv,cam,54)
- if(w.elapsed<3.45&&w.hero.x<176&&w.hero.platform&&mode==='play'&&!demo)bubble(w.hero.x-cam+23,w.hero.y-61,lv===0&&w.resets?'说好的水上漂呢？':S[lv].line)
- if(!hit&&!w.dunk&&gx<515&&mode==='play')bubble(gx-14,gy-125,S[lv].trap)
+ if(w.miss&&w.miss.t>.23&&w.miss.t<1.99&&mode==='play'){
+  bubble(clamp(w.miss.landing-cam,86,554),103,fallFx.captions[lv])
+ }
+ if(w.elapsed<3.45&&w.hero.x<176&&w.hero.platform&&mode==='play'&&!demo)bubble(w.hero.x-cam+23,w.hero.y-(lv===1?84:67),w.resets?'刚才那段，能剪掉吗？':S[lv].line)
+ if(lv!==4&&!hit&&!w.miss&&gx<515&&mode==='play')bubble(gx-14,gy-125,S[lv].trap)
  if(hit){
   pane(186,58,268,38,aqua,'#073e3b',6)
   check(210,77,aqua)
@@ -500,9 +527,9 @@ function drawScene(){
   bubble(gx-61,gy-112,S[lv].quip)
  }
  c.restore()
- if(w.dunk&&w.dunk.t>2.10){
-  lakeMiss.iris(c,w.dunk.landing-cam,lakeMiss.surface,1-(w.dunk.t-2.1)/.39)
- }else if(w.iris>0)lakeMiss.iris(c,px,py-19,1-w.iris/.28)
+ if(w.miss&&w.miss.t>2.10){
+  fallFx.iris(c,w.miss.landing-cam,fallFx.surface,1-(w.miss.t-2.1)/.39)
+ }else if(w.iris>0)fallFx.iris(c,px,py-19,1-w.iris/.28)
 }
 function check(x,y,color){
  for(let i=0;i<5;i++)rect(x-8+i*1.5,y-2+i*1.5,4,4,color)
@@ -525,6 +552,9 @@ function normalHUD(){
  for(let i=0;i<3;i++)shield(420+i*23,24,.89,i<w.stars)
  pane(485,10,65,28,'#536992',ink,4);number(clock(w.elapsed),517,24,15)
  if(mode==='play'){
+  missions.hud(c,w,r(w.cam),w.elapsed,ui)
+  if(lv===5)rush.hud(c,w,ui)
+  if(w.practice&&!demo){box(128,44,61,17,ink,3);text('自由试玩',158,52,11,lemon)}
   iconButton(560,8,'sound',mute)
   iconButton(598,8,'pause',pause)
   if(demo){
@@ -533,14 +563,17 @@ function normalHUD(){
    const jt=demo.idx>0?Math.floor((demo.idx-1)/18):-1
    const step=starRoutes[lv][jt]
    let action=demo.hold?'返回原进度':step==='s'?'松开方向键':step==='j'?(w.hero.air?'跳跃':'二段跳'):step==='u'?'按住跳跃':'向右跑'
-   ribbonText(action,323)
+   if(w.mission?.phase==='call')action=step==='j'?'按跳跃挂断':'等指针进绿区'
+   if(w.mission?.phase==='scan')action='松开方向键'
+   if(w.boss&&!w.boss.done&&['paint','scan','reject'].includes(w.boss.phase))action='注意机甲扫描'
+   ribbonText(action,325)
    btn('stop','结束示范',518,305,109,34,stopDemo,true,14)
    return
   }
   if(touch){
    pad(15,292,'left');pad(79,292,'right');pad(565,288,'jump')
   }
-  if(w.elapsed<3.8&&w.hero.x<206){
+  if(!w.miss&&w.elapsed<4.8&&w.hero.x<(lv?335:206)){
    const label=lv===0?(touch?'按住方向移动，连按两次跳跃':'← → 移动    空格跳跃    再按可二段跳'):S[lv].hazard
    ribbonText(label,325)
   }
@@ -642,7 +675,7 @@ function homeScreen(){
  titleArt()
  const a=unlocked()
  btn('start',a===0?'开始闯关':a<6?'继续闯关':'再闯一次',237,190,166,42,()=>begin(a<6?a:0),true,21,'go')
- btn('map','选  关',237,244,78,31,openMap,false,14)
+ btn('map','选关试玩',237,244,78,31,openMap,false,14)
  btn('help','玩  法',325,244,78,31,help,false,14)
  if(a)ribbonText(a<6?'已解锁第 '+(a+1)+' 关  ·  '+S[a].title:'六关已通关  ·  选关挑战满星',318)
  else{
@@ -660,19 +693,29 @@ function mapScreen(){
  const a=unlocked()
  for(let i=0;i<6;i++){
   let x=45+(i%3)*187,y=69+F(i/3)*121,ok=i<=a,st=save.best[i]
-  const hot=ok&&hitArea('map-'+i,S[i].title,x,y,174,108,()=>begin(i))
-  if(!ok)c.globalAlpha=.85
+  const hot=hitArea('map-'+i,S[i].title,x,y,174,108,()=>begin(i))
+  if(!ok)c.globalAlpha=.98
   pane(x,y,174,108,hot?gold:(ok?ice:'#4f5678'),ink)
   c.drawImage(img,...ranges[i],x+4,y+4,166,71)
-  if(!ok)rect(x+4,y+4,166,71,'#08132ab6')
+  if(!ok)rect(x+4,y+4,166,71,'#08132a24')
   box(x+9,y+10,28,18,hot?lemon:ink,3);number('0'+(i+1),x+23,y+19,13,hot?ink:lemon)
-  text(S[i].title,x+85,y+42,19,cream,'center',4)
-  if(!ok){box(x+57,y+54,60,16,ink,4);text('未解锁',x+87,y+62,11,muted)}
+  const mx=x+(i===1||i===2?132:137),my=y+67,frame=F(time*15)
+  if(i===0)drawObstacle(c,0,mx,my-20+r(sin(time*3)*3),time,'fish')
+  else if(i===4){c.save();c.translate(mx,my+2);c.scale(.72,.72);drawGate(c,4,0,0,time,-1);c.restore()}
+  else if(i===5){
+   for(let j=0;j<3;j++){
+    const fy=my-3+((time*.91+j*.31)%1)**3*9
+    box(mx-26+17*j,fy,17,7,ink,2);rect(mx-24+17*j,fy+1,13,4,gold)
+   }
+   drawThief(c,mx,my-5,1.1,'run',frame,1)
+  }else drawDressed(c,i,mx,my,i===1?.92:1.08,'run',frame,1,{call:true})
+  text(S[i].title,x+59,y+40,18,cream,'center',4)
+  if(!ok){box(x+26,y+53,64,18,ink,4);text('自由试玩',x+58,y+62,12,aqua)}
   else if(st){
-   box(x+48,y+53,78,19,ink,3)
-   for(let j=0;j<3;j++)stamp(x+66+j*21,y+62,7,j<st.grade)
-   box(x+121,y+10,43,16,ink,3);number(clock(st.time),x+143,y+18,10,cream)
-  }else {box(x+62,y+54,50,17,gold,3);text('挑战',x+87,y+62,12,ink)}
+   box(x+19,y+53,78,19,ink,3)
+   for(let j=0;j<3;j++)stamp(x+37+j*21,y+62,7,j<st.grade)
+   box(x+46,y+10,43,16,ink,3);number(clock(st.time),x+68,y+18,10,cream)
+  }else {box(x+33,y+54,50,17,gold,3);text('挑战',x+58,y+62,12,ink)}
   text(S[i].key,x+87,y+91,14,hot?gold:ok?cream:muted)
   c.globalAlpha=1
  }
@@ -680,14 +723,14 @@ function mapScreen(){
  if(a===6){
   box(116,314,257,30,ink,4);text('防守成功  6/6      最佳星数  '+stars+'/18',244,329,14,cream)
   btn('card','保存战绩图',393,312,125,32,scoreCard,true,14)
- }else ribbonText('防守成功  '+a+'/6      最佳星数  '+stars+'/18',329)
+ }else ribbonText('进度 '+a+'/6   ·   最佳 '+stars+'/18   ·   自由试玩不计战绩',329)
 }
 function how(){
  menuBG('玩法说明')
  pane(60,62,520,223,ice,ink,8)
  const rows=[
  ['01','操控阿偷',touch?'按住左或右移动，右下角跳跃。空中可再跳一次。':'方向键或 A / D 移动，空格跳跃。空中再按一次可二段跳。'],
- ['02','收集奖励','跳起顶开金色方块获得护盾。踩怪得金币，碰刺会掉金币。'],
+ ['02',backMenu==='pause'?S[lv].title:'关卡机关',backMenu==='pause'?S[lv].hazard:'跳起开锁、挂断假客服来电、站定装手机、躲机甲拳和逃离断桥。'],
  ['03','通过关卡','碰到旗帜自动存点。到终点后，替账户主人选出安全做法。'],
  ['04','六关全胜','每次拦截扣阿偷一条命。过关、集齐三枚徽章、无失误各得一星。']]
  rows.forEach(([n,l,s],i)=>{
@@ -733,7 +776,7 @@ function question(){
 }
 function resultScreen(){
  const grade=1+Number(world.stars===3)+Number(world.resets===0&&world.mistakes===0)
- drawSettlement(c,lv,age)
+ drawSettlement(c,lv,age,world.practice)
  logo(12,11);pane(235,10,170,28,'#5672a3',ink,5);text('0'+(lv+1)+'  '+S[lv].key,320,24,14,cream)
  pane(514,10,113,29,aqua,'#073e3b',5);check(534,24,aqua);text('回答正确',580,24,15,aqua)
  for(let k=0;k<3;k++){
@@ -747,7 +790,7 @@ function resultScreen(){
  drawThiefLives(c,lv,age)
  text('用时',224,289,12,muted);number(clock(world.elapsed),270,289,14,cream)
  coin(363,289,.87,0);number(world.bank,390,289,14,gold)
- if(age>1.24)btn('next',lv===5?'查看战绩':'下一关',251,306,138,35,advance,true,16,'go')
+ if(age>1.24)btn('next',world.practice?'返回选关':lv===5?'查看战绩':'下一关',251,306,138,35,advance,true,16,'go')
 }
 function ending(){
  sky(5,0,.44,true);weather(0,time*4,80)
@@ -884,7 +927,7 @@ addEventListener('keydown',e=>{
   if(k==='KeyB'||k==='Digit2'){answer(1);return}
  }
  if(mode==='map'&&k.startsWith('Digit')){
-  let i=+k.at(-1)-1;if(i<=unlocked())begin(i);return
+  let i=+k.at(-1)-1;begin(i);return
  }
  if(k==='KeyR'&&mode==='pause'){begin(lv);return}
  if(k.startsWith('Arrow')||k==='Tab'){
@@ -894,7 +937,7 @@ addEventListener('keydown',e=>{
   let first=controls.findIndex(o=>o.id===({home:'start',help:'return',map:'map-'+picked,pause:'resume',end:'choose',result:'next',quiz:'answer0'})[mode])
   if(mode==='map'&&k!=='Tab'){
    let id=focus>=0&&controls[focus]?.id.startsWith('map-')?+controls[focus].id.slice(-1):picked
-   let n=clamp(id+d,0,min(5,unlocked()))
+   let n=clamp(id+d,0,5)
    focus=controls.findIndex(o=>o.id==='map-'+n)
   }else if(mode==='quiz'&&k!=='Tab')focus=d>0?1:0
   else focus=focus<0?max(0,first):(focus+d+l*3)%l

@@ -121,9 +121,9 @@ function heading(final){
  }
  atlas[final]=c;return c
 }
-function title(i,f){
+function title(i,f,practice){
  const y=95-10*max(0,1-f/5)
- p.drawImage(heading(i===5),410,y)
+ p.drawImage(heading(i===5&&!practice),410,y)
  for(const sign of [-1,1]){
   const cx=640+sign*247
   for(let k=0;k<3;k++){
@@ -133,7 +133,7 @@ function title(i,f){
   mark(p,640+sign*337,y+56,3+round(sin(f*.23)), '#ffe378')
  }
 }
-function effect(i,f){
+function effect(i,f,practice){
  p.save();p.imageSmoothingEnabled=false
  p.drawImage(backdrop(i),0,0,1280,720)
  for(let s=0;s<60;s++){
@@ -144,7 +144,7 @@ function effect(i,f){
   else fill(p,x,y,4,4,'#e3ecff')
  }
  p.globalAlpha=1
- title(i,f)
+ title(i,f,practice)
  // Confetti lands at the sides so the answer and points stay legible.
  for(let n=0;n<42;n++){
   const t=(f-n%7)/45
@@ -189,6 +189,6 @@ function thiefLives(ctx,i,t){
  }
  ctx.restore()
 }
-window.drawSettlement=function(ctx,level,t){effect(level,floor(t*24));ctx.drawImage(sky,0,0,640,360)}
+window.drawSettlement=function(ctx,level,t,practice){effect(level,floor(t*24),practice);ctx.drawImage(sky,0,0,640,360)}
 window.drawThiefLives=thiefLives
 })()

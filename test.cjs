@@ -35,6 +35,12 @@ function boot() {
   }
   const o = env.observe
   o.screenText = () => {labels.length=0; o.render(); return labels.join('\n')}
+  const drawThief = env.drawThief
+  o.rebounds = []
+  env.drawThief = (ctx, x, y, scale, pose, ...args) => {
+    if (pose==='panic' && scale>=1) o.rebounds.push(y)
+    drawThief(ctx, x, y, scale, pose, ...args)
+  }
   o.settlements = []
   const drawSettlement = env.drawSettlement
   env.drawSettlement = (ctx, stage, age) => {
@@ -48,20 +54,39 @@ function boot() {
   o.levels = env.stages
   return o
 }
-function runToQuiz(q,i) {
+function followRoute(q,i,until) {
+  let surges=0
   for (const op of q.routes[i]) {
+    const surging=q.w.rush?.surge
     q.key('ArrowRight',op!=='s')
     if(op==='j'){q.key('Space',false);q.key('Space')}
     if(op==='r'||op==='s')q.key('Space',false)
     q.step(18)
+    if(!surging && q.w.rush?.surge)surges++
+    if(until?.(q.w))return
   }
+  assert.ok(!until,q.levels[i].title+' never reached the expected challenge')
+  return surges
+}
+function runToQuiz(q,i) {
+  const surges=followRoute(q,i)
   assert.equal(q.mode,'quiz')
+  if(i>0 && i<4){
+    const {lv,n,misses}=q.w.mission
+    assert.deepEqual([lv,n,misses],[i,3,0])
+  }else if(i===4){
+    const {hits,attempts,done}=q.w.boss
+    assert.deepEqual([hits,attempts,done],[3,3,true])
+  }else if(i===5){
+    assert.deepEqual([q.w.rush.boost,surges,q.w.rush.clear],[true,2,true])
+  }
   q.step(30)
 }
 const q = boot()
 q.key('Enter')
 for (let i=0;i<6;i++) {
   assert.equal(q.mode, 'play')
+  assert.equal(q.w.practice,false)
   const original = q.w
   q.key('Escape')
   q.click('demo')
@@ -86,27 +111,130 @@ for (let i=0;i<6;i++) {
 assert.equal(q.mode,'end')
 const restored=boot()
 assert.equal(restored.progress.best.reduce((sum,entry)=>sum+entry.grade,0),18)
-restored.key('Enter')
-restored.key('ArrowRight')
-restored.step(250)
-restored.key('ArrowRight',false)
-assert.ok(restored.w.dunk)
-const missedAt=restored.w.dunk.t
-restored.key('Escape')
-restored.step(240)
-assert.equal(restored.w.dunk.t,missedAt)
-restored.key('Escape')
-restored.step(340)
-assert.equal(restored.w.dunk,null)
-assert.equal(restored.w.resets,1)
-assert.equal(restored.w.checkpoint,0)
-assert.equal(restored.w.hero.x,74)
-assert.equal(restored.w.bank,1)
-assert.match(restored.screenText(),/×\s*6/)
-console.log('OK · all six routes, demo isolation, progression, save/restore, fall recovery')
+console.log('OK · all six routes, demo isolation, progression and save/restore')
+
+// Run off each first ledge twice. The second fall exercises a wallet with only
+// one coin left. Use normal input so an instant, invisible reset fails this test.
+const savedProgress=JSON.stringify(restored.progress)
+const savedRecords=[...store]
+for(let i=0;i<6;i++){
+  const game=boot()
+  game.click('map')
+  game.click('map-'+i)
+  const w=game.w, stage=game.levels[i].title
+  const lives=new RegExp('×\\s*'+(6-i))
+  const startX=w.hero.x, startY=w.hero.y
+  for(let attempt=0;attempt<2;attempt++){
+    game.key('ArrowRight')
+    for(let n=0;n<300&&!w.miss;n++)game.step(1)
+    game.key('ArrowRight',false)
+    assert.ok(w.miss,stage+' should animate a fall at the first gap')
+    assert.equal(game.mode,'play')
+    const coins=w.bank
+    assert.equal(coins,attempt===0?3:1)
+    game.step(68)
+    const atPause=w.miss.t
+    assert.ok(atPause>0)
+    game.rebounds.length=0
+    assert.match(game.screenText(),lives)
+    assert.ok(game.rebounds.some(y=>y>0 && y<310),stage+' must visibly bounce above the gap')
+    game.key('Escape')
+    assert.equal(game.mode,'pause')
+    game.step(240)
+    assert.equal(w.miss.t,atPause)
+    game.key('Escape')
+    assert.equal(game.mode,'play')
+    game.step(100)
+    assert.ok(w.miss.t>atPause)
+    game.render()
+    assert.equal(w.resets,attempt)
+    game.step(210)
+    assert.ok(!w.miss)
+    assert.equal(w.resets,attempt+1)
+    assert.equal(w.checkpoint,0)
+    assert.equal(w.hero.x,startX)
+    assert.equal(w.hero.y,startY)
+    assert.equal(w.bank,Math.max(0,coins-2))
+    assert.equal(game.stageIndex,i)
+    assert.match(game.screenText(),lives)
+    assert.deepEqual(game.settlements,[])
+    assert.equal(JSON.stringify(game.progress),savedProgress)
+    assert.deepEqual([...store],savedRecords)
+  }
+  console.log('OK ·',stage,'fall, pause/resume, checkpoint, coins, lives and records')
+}
+
+// Choose locked stages on an empty save. Follow the actual route up to each
+// challenge, then deliberately make a mistake with ordinary keyboard input.
+store.clear()
+function practice(i){
+  const game=boot()
+  game.click('map')
+  game.click('map-'+i)
+  assert.equal(game.stageIndex,i)
+  assert.equal(game.w.practice,true)
+  return game
+}
+const trial=practice(1)
+runToQuiz(trial,1)
+trial.key('Digit'+(1+trial.levels[1].ok))
+trial.step(480)
+assert.equal(trial.mode,'result')
+trial.click('next')
+assert.equal(trial.mode,'map')
+assert.equal(trial.progress.best.length,0)
+assert.equal(store.size,0)
+
+for(const i of [2,3]){
+  const game=practice(i)
+  followRoute(game,i,w=>w.mission.phase===(i===2?'call':'warn'))
+  if(i===2){
+    game.step(30) // Connected, but the needle has yet to reach green.
+    game.key('Space')
+  }else game.key('ArrowRight') // Stay visible during the scan.
+  game.step(i===2?18:204)
+  const {phase,n,misses}=game.w.mission
+  assert.deepEqual([phase,n,misses],['retry',0,1])
+  assert.equal(game.mode,'play')
+}
+const fight=practice(4)
+followRoute(fight,4,w=>w.boss?.phase==='windup')
+fight.step(480) // Keep running without jumping through the first punch.
+const {attempts,hits,retries,done}=fight.w.boss
+assert.deepEqual([attempts,hits,retries,done],[1,0,1,false])
+assert.equal(fight.mode,'play')
+
+for(const atFlag of [false,true]){
+  const game=practice(5),w=game.w
+  if(atFlag)followRoute(game,5,w=>w.checkpoint>0)
+  else {game.key('ArrowRight');game.step(18)}
+  const flag=w.platforms[w.checkpoint]
+  assert.ok(w.rush.boost)
+  const front=w.rush.front
+  game.key('Escape')
+  game.step(240)
+  assert.equal(w.rush.front,front)
+  game.key('Escape')
+  game.key('ArrowRight',false)
+  game.key('ArrowLeft')
+  for(let n=0;n<360&&!w.miss;n++)game.step(1)
+  assert.ok(w.rush.front>front)
+  assert.equal(w.rush.boost,false)
+  assert.ok(w.miss && w.miss.x<flag.x+flag.w,'braking must break the bridge before the gap')
+  game.key('ArrowLeft',false)
+  game.step(600)
+  assert.equal(w.resets,1)
+  assert.equal(w.hero.platform,flag)
+  assert.equal(w.rush.running,false)
+  assert.ok(w.rush.front<w.hero.x)
+  game.key('ArrowRight')
+  game.step(18)
+  assert.ok(w.rush.running && w.rush.boost && w.hero.vx>0)
+}
+assert.equal(store.size,0)
+console.log('OK · practice isolation, mistimed calls, visible scans, missed dodge, bridge braking and restart')
 
 // A failed answer must never cost the thief a life or count as a completed gate.
-store.clear()
 const retry=boot()
 retry.key('Enter')
 runToQuiz(retry,0)
