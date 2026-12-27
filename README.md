@@ -1,10 +1,10 @@
-# 币安大盗 · 一币难求
+# 币安防骗大作战
 
-一款 16:9 横版像素闯关游戏。阿偷揣着六条命出门，你先帮他跑到关底，再替账户主人识破他的招数。六次拦截之后，阿偷两手空空，玩家获胜。
+一款由社区创作的横版像素防骗科普游戏，把币安的六项安全功能做成六道关卡。你先操控阿偷跑到关底，再换到用户视角，识破他的骗局。六关全胜，阿偷一币没捞着。
 
 **[在线试玩](https://binance-arcade.keyvan2026.chatgpt.site/)** · [操作方式](#开始游戏) · [构建与测试](#修改和验证) · [素材说明](ASSETS.md)
 
-[![阿偷站在冰湖码头，准备挑战六道防线](assets/cover.jpg)](https://binance-arcade.keyvan2026.chatgpt.site/)
+[![币安防骗大作战游戏首页](assets/cover.jpg)](https://binance-arcade.keyvan2026.chatgpt.site/)
 
 ## 开始游戏
 

@@ -125,7 +125,7 @@ function notify(s,d=1.25){toast=s;toastEnd=time+d}
 function state(name){
  mode=name;age=0;focus=-1;mouseFocus=false;controls=[];lastTab='';fingers.clear();push=0;toastEnd=0
  if(mode!=='play')keys.clear()
- $('live').textContent=({home:'币安大盗，一币难求',map:'选择关卡',pause:'游戏暂停',help:'玩法说明',play:S[lv].title,quiz:S[lv].question,act:'回答正确，防守成功',result:(lv===5&&!world?.practice?'六关全胜':'防守成功')+'，阿偷还剩 '+(5-lv)+' 条命',end:'六关全胜'})[mode]||''
+ $('live').textContent=({home:'币安防骗大作战',map:'选择关卡',pause:'游戏暂停',help:'玩法说明',play:S[lv].title,quiz:S[lv].question,act:'回答正确，防守成功',result:(lv===5&&!world?.practice?'六关全胜':'防守成功')+'，阿偷还剩 '+(5-lv)+' 条命',end:'六关全胜'})[mode]||''
  song()
 }
 let demo=null
@@ -632,18 +632,18 @@ let poster=null
 function titleArt(){
  if(!poster){
   poster=document.createElement('canvas');poster.width=860;poster.height=248
-  const d=poster.getContext('2d');d.textAlign='center';d.textBaseline='middle';d.lineJoin='round';d.font='900 166px '+txtfont
+  const d=poster.getContext('2d');d.textAlign='center';d.textBaseline='middle';d.lineJoin='round';d.font='500 166px '+txtfont
   function layer(y,stroke,w,color){
-   Array.from('币安大盗').forEach((z,j)=>{
+   Array.from('币安防骗').forEach((z,j)=>{
     d.save();d.translate(161+j*179,y+((j===0||j===3)?6:-3));d.rotate((j-1.5)*.041)
     d.lineWidth=w;d.strokeStyle=stroke;d.strokeText(z,0,-12);d.fillStyle=color;d.fillText(z,0,-12);d.restore()
    })
   }
-  const g=d.createLinearGradient(0,47,0,192)
+  const g=d.createLinearGradient(0,-84,0,76)
   g.addColorStop(0,'#fff7c9');g.addColorStop(.2,'#ffe77d');g.addColorStop(.51,'#ffd13f');g.addColorStop(.52,'#ffbb13');g.addColorStop(1,'#ff9308')
   layer(133,'#fff9cc',32,ink);layer(126,'#fff9cc',32,ink)
-  layer(134,ink,25,ink);layer(117,ink,25,ink);layer(125,'#89362a',10,'#914230');layer(114,'#fffab7',6,'#fff3b5')
-  layer(117,g,1,g)
+  layer(134,ink,25,ink);layer(117,ink,25,ink);layer(124,'#914230',10,'#914230');layer(117,'#341c24',8,'#341c24')
+  layer(117,g,3,g)
  }
  c.drawImage(poster,105,25,430,124)
  const y=141
@@ -653,8 +653,8 @@ function titleArt(){
  }
  box(225,y-19,190,40,ink,4);box(228,y-16,184,34,'#eb3f3c',2)
  rect(230,y-15,180,2,'#ff9961');rect(230,y+13,180,4,'#ae2433')
- for(let j=0;j<4;j++)text('一币难求'[j],269+j*34,y,23,cream,'center',2.3)
- for(let d of [-1,1])glint(320+d*80,y+1,1.45,gold)
+ for(let j=0;j<3;j++)text('大作战'[j],278+j*42,y,26,cream,'center',2.5)
+ for(let d of [-1,1])shield(320+d*75,y,1.08,true)
  for(let [j,k] of [[133,89],[347,40],[507,68],[174,135],[462,133]])glint(j,k,1.8+sin(3*time+j),lemon)
 }
 function homeScreen(){
@@ -817,7 +817,7 @@ function scoreCard(){
   c.setTransform(2,0,0,2,0,0)
   sky(5,0,.36,true);weather(0,0,74)
   logo(16,14)
-  text('币安大盗 · 一币难求',320,29,22,lemon,'center',4)
+  text('币安防骗大作战',320,29,22,lemon,'center',4)
   text('#币安安全功能',622,29,14,cream,'right',3)
   const total=save.best.reduce((n,v)=>n+v.grade,0)
   pane(25,65,243,229,lemon,ink,7)
@@ -841,7 +841,7 @@ function scoreCard(){
   }
   ribbonText('我守住了 6 关。换你来，能拿几颗星？',325)
   const a=document.createElement('a')
-  a.download='Binance-Arcade-'+total+'-Stars.png';a.href=C.toDataURL('image/png');a.click()
+  a.download='币安防骗大作战-'+total+'星.png';a.href=C.toDataURL('image/png');a.click()
  }catch{notify('当前浏览器无法保存，请截图保留成绩',2)}
  finally{c.restore();render()}
 }
